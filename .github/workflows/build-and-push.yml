@@ -3,7 +3,7 @@ name: Build & Push PocketBase (auto latest)
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 3 * * *'   # daily at 03:00 UTC (change if you like)
+    - cron: '0 3 * * *'   # daily at 03:00 UTC
 
 permissions:
   contents: read
@@ -63,7 +63,7 @@ jobs:
         with:
           context: .
           push: true
-          platforms: linux/amd64,linux/arm64   # remove linux/arm64 if not using multi-arch Dockerfile
+          platforms: linux/amd64,linux/arm64
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/pocketbase:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/pocketbase:${{ steps.get_version.outputs.pb_version }}
