@@ -1,0 +1,71 @@
+name: Build & Push PocketBase (auto latest)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'   # daily at 03:00 UTC (change if you like)
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Get latest PocketBase version
+        id: get_version
+        run: |
+          echo "Fetching latest release tag from GitHub..."
+          VERSION=$(curl -s -H "Accept: application/vnd.github+json" "https://api.github.com/repos/pocketbase/pocketbase/releases/latest" | jq -r .tag_name | sed 's/^v//')
+          if [ -z "$VERSION" ]; then
+            echo "Failed to fetch version" >&2
+            exit 1
+          fi
+          echo "Latest pocketbase: $VERSION"
+          echo "pb_version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Docker Hub login
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Check if image already exists on Docker Hub
+        id: check_image
+        run: |
+          IMAGE="docker.io/${{ secrets.DOCKERHUB_USERNAME }}/pocketbase"
+          TAG="${{ steps.get_version.outputs.pb_version }}"
+          echo "Checking image $IMAGE:$TAG"
+          if docker pull "$IMAGE:$TAG"; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push (only if new)
+        if: steps.check_image.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64   # remove linux/arm64 if not using multi-arch Dockerfile
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/pocketbase:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/pocketbase:${{ steps.get_version.outputs.pb_version }}
+          build-args: |
+            PB_VERSION=${{ steps.get_version.outputs.pb_version }}
